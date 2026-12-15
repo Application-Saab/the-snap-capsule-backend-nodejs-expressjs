@@ -1,16 +1,30 @@
+const crypto = require("crypto");
 const express = require("express");
 const { z } = require("zod");
-const { findOrCreateGoogleUser, findOrCreateEmailUser, toPublicUser } = require("../services/authService");
+const { findOrCreateGoogleUser, findOrCreateAppleUser, findOrCreateEmailUser, toPublicUser } = require("../services/authService");
 const { requestOtp, verifyOtp, OTP_LENGTH } = require("../services/otpService");
 const { signSessionToken } = require("../utils/sessionToken");
 const { createRequireAuth } = require("../middleware/requireAuth");
 const { HttpError } = require("../utils/httpError");
-const { setSessionCookie, clearSessionCookie } = require("../utils/sessionCookie");
+const {
+  APPLE_NONCE_COOKIE,
+  readCookie,
+  setSessionCookie,
+  clearSessionCookie,
+  setAppleNonceCookie,
+  clearAppleNonceCookie,
+} = require("../utils/sessionCookie");
 const { createOriginCheck } = require("../middleware/originCheck");
 
 const emailField = z.string().trim().toLowerCase().max(254).pipe(z.email());
 
 const googleBody = z.object({ credential: z.string().min(1).max(8192) });
+const appleBody = z.object({
+  idToken: z.string().min(1).max(8192),
+  // Apple gives the name to the browser on the first sign-in only.
+  firstName: z.string().trim().max(60).optional(),
+  lastName: z.string().trim().max(60).optional(),
+});
 const requestOtpBody = z.object({ email: emailField });
 const verifyOtpBody = z.object({
   email: emailField,
@@ -20,7 +34,7 @@ const verifyOtpBody = z.object({
     .regex(new RegExp(`^\\d{${OTP_LENGTH}}$`)),
 });
 
-function createAuthRouter({ config, users, otps, mailer, verifyGoogleToken, tracker }) {
+function createAuthRouter({ config, users, otps, mailer, verifyGoogleToken, verifyAppleToken, tracker }) {
   const router = express.Router();
   const requireAuth = createRequireAuth({ config, users });
 
@@ -61,6 +75,49 @@ function createAuthRouter({ config, users, otps, mailer, verifyGoogleToken, trac
     await issueSession(req, res, user, "google");
   });
 
+  // ── Apple ─────────────────────────────────────────────────────────────
+  // Step 1. GET /api/auth/apple/nonce → { nonce } and an httpOnly cookie with
+  // the same value. The website passes the nonce to Apple's sign-in popup.
+  router.get("/apple/nonce", (req, res) => {
+    if (!verifyAppleToken) {
+      throw new HttpError(503, "Sign in with Apple isn't available yet.", "APPLE_NOT_CONFIGURED");
+    }
+    const nonce = crypto.randomBytes(32).toString("base64url");
+    setAppleNonceCookie(res, config, nonce);
+    res.set("Cache-Control", "no-store");
+    res.status(200).json({ success: true, nonce });
+  });
+
+  // Step 2. POST /api/auth/apple  { idToken, firstName?, lastName? }
+  //   → cookie + { user } (+ token, see issueSession)
+  // The token must be signed by Apple for our Services ID and carry the
+  // nonce from step 1 (this browser's cookie). The nonce is then cleared.
+  router.post("/apple", async (req, res) => {
+    if (!verifyAppleToken) {
+      throw new HttpError(503, "Sign in with Apple isn't available yet.", "APPLE_NOT_CONFIGURED");
+    }
+    const parsed = appleBody.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, "Missing Apple sign-in details.", "INVALID_REQUEST");
+    }
+    const expectedNonce = readCookie(req, APPLE_NONCE_COOKIE);
+    clearAppleNonceCookie(res, config);
+
+    let profile;
+    try {
+      profile = await verifyAppleToken(parsed.data.idToken);
+    } catch {
+      throw new HttpError(401, "Apple sign-in could not be verified. Please try again.", "INVALID_APPLE_TOKEN");
+    }
+    if (!expectedNonce || !profile.nonce || !sameText(profile.nonce, expectedNonce)) {
+      throw new HttpError(401, "Apple sign-in expired. Please try again.", "INVALID_APPLE_NONCE");
+    }
+
+    const name = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ") || undefined;
+    const user = await findOrCreateAppleUser({ ...profile, name }, users);
+    await issueSession(req, res, user, "apple");
+  });
+
   // ── Email one-time code ───────────────────────────────────────────────
   // POST /api/auth/email/request-otp  { email } → emails a login code (OTP_LENGTH digits)
   router.post("/email/request-otp", async (req, res) => {
@@ -98,6 +155,13 @@ function createAuthRouter({ config, users, otps, mailer, verifyGoogleToken, trac
   });
 
   return router;
+}
+
+// Constant-time comparison, so response timing reveals nothing about the nonce.
+function sameText(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
 module.exports = { createAuthRouter };

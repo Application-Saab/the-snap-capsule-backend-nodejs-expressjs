@@ -41,4 +41,33 @@ function clearSessionCookie(res, config) {
   res.append("Set-Cookie", `${SESSION_COOKIE}=; ${cookieAttributes(config, 0)}`);
 }
 
-module.exports = { SESSION_COOKIE, readCookie, setSessionCookie, clearSessionCookie };
+// "Sign in with Apple" nonce: a random value the browser passes to Apple and
+// Apple copies into the signed ID token. Kept here in an httpOnly cookie for
+// 10 minutes, so a token can only be used by the browser that started that
+// sign-in, and only once.
+const APPLE_NONCE_COOKIE = "sc_apple_nonce";
+const APPLE_NONCE_PATH = "/api/auth/apple";
+
+function nonceAttributes(config, maxAgeSeconds) {
+  const parts = [`Path=${APPLE_NONCE_PATH}`, "HttpOnly", "SameSite=Lax", `Max-Age=${maxAgeSeconds}`];
+  if (config.NODE_ENV === "production") parts.push("Secure");
+  return parts.join("; ");
+}
+
+function setAppleNonceCookie(res, config, nonce) {
+  res.append("Set-Cookie", `${APPLE_NONCE_COOKIE}=${nonce}; ${nonceAttributes(config, 600)}`);
+}
+
+function clearAppleNonceCookie(res, config) {
+  res.append("Set-Cookie", `${APPLE_NONCE_COOKIE}=; ${nonceAttributes(config, 0)}`);
+}
+
+module.exports = {
+  SESSION_COOKIE,
+  APPLE_NONCE_COOKIE,
+  readCookie,
+  setSessionCookie,
+  clearSessionCookie,
+  setAppleNonceCookie,
+  clearAppleNonceCookie,
+};

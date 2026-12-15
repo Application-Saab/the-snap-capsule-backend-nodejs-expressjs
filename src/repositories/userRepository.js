@@ -6,7 +6,7 @@ const User = require("../models/User");
 // touching routes or services.
 //
 // Every function returns a plain "user record" or null:
-//   { id, name, email, emailVerified, avatarUrl, googleId, lastLoginAt, createdAt, updatedAt }
+//   { id, name, email, emailVerified, avatarUrl, googleId, appleId, lastLoginAt, createdAt, updatedAt }
 
 function toRecord(doc) {
   if (!doc) return null;
@@ -22,6 +22,9 @@ function createMongoUserRepository() {
     },
     async findByGoogleId(googleId) {
       return toRecord(await User.findOne({ googleId }).lean());
+    },
+    async findByAppleId(appleId) {
+      return toRecord(await User.findOne({ appleId }).lean());
     },
     async findByEmail(email) {
       return toRecord(await User.findOne({ email: email.toLowerCase() }).lean());

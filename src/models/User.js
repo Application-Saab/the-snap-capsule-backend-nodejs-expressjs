@@ -13,6 +13,11 @@ const userSchema = new mongoose.Schema(
     // this never does, so it is the primary way Google users are matched.
     googleId: { type: String },
 
+    // Stable Apple account ID ("Sign in with Apple" ID token `sub`). The
+    // email Apple gives may be a private relay address
+    // (…@privaterelay.appleid.com) that forwards to the user.
+    appleId: { type: String },
+
     lastLoginAt: { type: Date },
   },
   { timestamps: true }
@@ -22,5 +27,6 @@ const userSchema = new mongoose.Schema(
 // OTP later) won't have these fields.
 userSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: "string" } } });
 userSchema.index({ googleId: 1 }, { unique: true, partialFilterExpression: { googleId: { $type: "string" } } });
+userSchema.index({ appleId: 1 }, { unique: true, partialFilterExpression: { appleId: { $type: "string" } } });
 
 module.exports = mongoose.models.User || mongoose.model("User", userSchema);

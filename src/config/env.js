@@ -23,6 +23,12 @@ const envSchema = z.object({
       message: "GOOGLE_CLIENT_ID should end with .apps.googleusercontent.com",
     }),
 
+  // "Sign in with Apple": the Services ID from Apple Developer → Certificates,
+  // Identifiers & Profiles → Identifiers → Services IDs (e.g.
+  // com.thesnapcapsule.web). Only the ID is needed, no private key.
+  // Empty = Apple sign-in off (POST /api/auth/apple answers 503).
+  APPLE_CLIENT_ID: optionalString,
+
   // Long random string used to sign session tokens. Generate one with:
   //   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
   JWT_SECRET: z.string({ error: "JWT_SECRET is required" }).min(32, "JWT_SECRET must be at least 32 characters"),

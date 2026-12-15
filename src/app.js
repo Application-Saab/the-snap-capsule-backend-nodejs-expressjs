@@ -23,9 +23,10 @@ const { notFound, errorHandler } = require("./middleware/errorHandler");
  * @param {object} deps.otps              login-code repository
  * @param {object} deps.mailer            { sendOtp(email, code, ttlMinutes) }
  * @param {Function} deps.verifyGoogleToken (idToken) => Promise<profile>
+ * @param {Function} [deps.verifyAppleToken] (idToken) => Promise<profile>; omit to turn Apple sign-in off
  * @param {object} deps.visitors          visitor tracking repository
  */
-function createApp({ config, users, otps, mailer, verifyGoogleToken, visitors }) {
+function createApp({ config, users, otps, mailer, verifyGoogleToken, verifyAppleToken, visitors }) {
   const app = express();
   const tracker = createTracker({ config, visitors });
 
@@ -56,7 +57,7 @@ function createApp({ config, users, otps, mailer, verifyGoogleToken, visitors })
     message: { success: false, message: "Too many requests. Please try again in a minute." },
   });
 
-  app.use("/api/auth", authLimiter, createAuthRouter({ config, users, otps, mailer, verifyGoogleToken, tracker }));
+  app.use("/api/auth", authLimiter, createAuthRouter({ config, users, otps, mailer, verifyGoogleToken, verifyAppleToken, tracker }));
 
   // Visitor tracking: one call per page view, signed in or not.
   const trackLimiter = rateLimit({
