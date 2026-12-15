@@ -6,6 +6,7 @@ const { createMongoUserRepository } = require("./src/repositories/userRepository
 const { createMongoOtpRepository } = require("./src/repositories/otpRepository");
 const { createMongoVisitorRepository } = require("./src/repositories/visitorRepository");
 const { createGoogleVerifier } = require("./src/services/googleVerifier");
+const { createAppleVerifier } = require("./src/services/appleVerifier");
 const { createMailer } = require("./src/services/mailer");
 
 async function startServer() {
@@ -31,6 +32,7 @@ async function startServer() {
       otps: createMongoOtpRepository(),
       mailer,
       verifyGoogleToken: createGoogleVerifier(config.GOOGLE_CLIENT_ID),
+      verifyAppleToken: config.APPLE_CLIENT_ID ? createAppleVerifier(config.APPLE_CLIENT_ID) : undefined,
       visitors: createMongoVisitorRepository({ config }),
     });
 

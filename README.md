@@ -29,6 +29,8 @@ Optional: `PORT` (5000), `JWT_EXPIRES_IN` (`7d`), `OTP_TTL_MINUTES` (10), `CORS_
 |---|---|---|
 | GET | `/api/health` | Server and database status |
 | POST | `/api/auth/google` | Body `{ "credential": "<Google ID token>" }`. Verifies the token with Google, finds or creates the user, sets the session cookie, returns `{ user }` (+ `token`, see below) |
+| GET | `/api/auth/apple/nonce` | Starts a "Sign in with Apple": returns `{ nonce }` and sets it in an httpOnly cookie (10 minutes). `503 APPLE_NOT_CONFIGURED` if `APPLE_CLIENT_ID` is empty |
+| POST | `/api/auth/apple` | Body `{ "idToken": "<Apple ID token>", "firstName"?, "lastName"? }`. Verifies the token and its nonce, finds or creates the user, sets the session cookie, returns `{ user }` |
 | POST | `/api/auth/email/request-otp` | Body `{ "email" }`. Emails a 4-digit code (valid 10 minutes). Response includes `codeLength: 4` |
 | POST | `/api/auth/email/verify-otp` | Body `{ "email", "code" }`. Checks the code, finds or creates the user, sets the session cookie, returns `{ user }` (+ `token`, see below) |
 | GET | `/api/auth/me` | Signed in (cookie or Bearer). Returns the signed-in user |
@@ -94,13 +96,28 @@ Authorization: Bearer <session token>
 
 Errors: `400` missing credential, `401` token rejected, `409` email already linked to a different Google account.
 
+### How Apple sign-in works
+
+1. The website calls `GET /api/auth/apple/nonce`; the backend returns a random nonce and keeps the same value in an httpOnly cookie (`sc_apple_nonce`, 10 minutes, only sent to `/api/auth/apple`).
+2. The website opens Apple's sign-in popup with that nonce. On iPhone, iPad and Mac it's Face ID / Touch ID; elsewhere Apple's sign-in page. Apple gives the browser a signed **ID token** containing the nonce, and on the **first** sign-in only, the user's name.
+3. The website sends the token (and the name) to `POST /api/auth/apple`. The backend:
+   - checks the signature against Apple's public keys (`https://appleid.apple.com/auth/keys`, cached for a day), issuer `https://appleid.apple.com`, expiry, and audience = `APPLE_CLIENT_ID`;
+   - checks the token's nonce equals this browser's cookie, then clears the cookie, so a token works once and only in the browser that started the sign-in;
+   - signs in the user with that Apple account, or links it to an existing user with the same **verified** email (Google or email-code users), or creates a new user.
+
+Only the Services ID is needed (`APPLE_CLIENT_ID`); no Apple private key, because the backend trusts the signed ID token and doesn't exchange the authorization code.
+
+**Private relay emails:** users can hide their email; Apple then gives an address like `x7k2@privaterelay.appleid.com` that forwards to them. Such users get their own account (it can't match a Google/email account). To email them (e.g. login codes), register `support@thesnapcapsule.com` / the domain under Apple Developer → Sign in with Apple for Email Communication.
+
+Errors: `400` missing token, `401 INVALID_APPLE_TOKEN` / `INVALID_APPLE_NONCE` (expired or reused; start again), `409 APPLE_ACCOUNT_CONFLICT` email already linked to a different Apple account, `503 APPLE_NOT_CONFIGURED`.
+
 ### How email sign-in works
 
 1. `request-otp` creates a random 4-digit code, stores only an HMAC of it (never the code), and emails it.
 2. `verify-otp` checks the code and returns a session token. Each code works once.
 3. Limits: 5 wrong guesses per code, 60 seconds between codes, 5 codes per email per hour. Old codes are deleted automatically by MongoDB.
 
-Email and Google lead to the **same account** when the email matches, so users can sign in either way.
+Email, Google and Apple lead to the **same account** when the (verified) email matches, so users can sign in any way.
 
 | Error code | Meaning |
 |---|---|

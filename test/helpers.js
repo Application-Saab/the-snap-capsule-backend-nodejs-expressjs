@@ -56,7 +56,7 @@ function createFakeMailer() {
 }
 
 // In-memory stand-in for the MongoDB user repository, including the unique
-// indexes on email and googleId.
+// indexes on email, googleId and appleId.
 function createMemoryUserRepository() {
   const rows = new Map();
   let seq = 0;
@@ -66,13 +66,18 @@ function createMemoryUserRepository() {
     [...rows.values()].some(
       (r) =>
         r.id !== exceptId &&
-        ((data.email && r.email === data.email) || (data.googleId && r.googleId === data.googleId))
+        ((data.email && r.email === data.email) ||
+          (data.googleId && r.googleId === data.googleId) ||
+          (data.appleId && r.appleId === data.appleId))
     );
 
   return {
     rows,
     async findById(id) {
       return clone(rows.get(id));
+    },
+    async findByAppleId(appleId) {
+      return clone([...rows.values()].find((r) => r.appleId === appleId));
     },
     async findByGoogleId(googleId) {
       return clone([...rows.values()].find((r) => r.googleId === googleId));
@@ -142,6 +147,23 @@ const GOOGLE_PROFILES = {
   "token-unverified": { googleId: "g-unv", email: "taken@example.com", emailVerified: false, name: "Unverified" },
 };
 
+// Apple ID tokens the fake verifier accepts. The nonce inside each token is
+// "<token>-nonce" unless the test says otherwise.
+const APPLE_PROFILES = {
+  "apple-meera": { appleId: "a-meera", email: "meera@example.com", emailVerified: true },
+  "apple-ravi": { appleId: "a-ravi", email: "ravi@example.com", emailVerified: true },
+  "apple-ravi-other": { appleId: "a-ravi-2", email: "ravi@example.com", emailVerified: true },
+  "apple-relay": { appleId: "a-relay", email: "x7k2@privaterelay.appleid.com", emailVerified: true, privateEmail: true },
+  "apple-no-email": { appleId: "a-noemail" },
+};
+
+async function fakeVerifyAppleToken(idToken) {
+  const [key, nonce] = idToken.split("|");
+  const profile = APPLE_PROFILES[key];
+  if (!profile) throw new Error("Invalid token");
+  return { emailVerified: false, privateEmail: false, ...profile, nonce };
+}
+
 async function fakeVerifyGoogleToken(credential) {
   const profile = GOOGLE_PROFILES[credential];
   if (!profile) throw new Error("Invalid token");
@@ -160,6 +182,7 @@ function buildTestApp(overrides = {}) {
     otps,
     mailer,
     verifyGoogleToken: overrides.verifyGoogleToken || fakeVerifyGoogleToken,
+    verifyAppleToken: "verifyAppleToken" in overrides ? overrides.verifyAppleToken : fakeVerifyAppleToken,
   });
   return { app, users, otps, mailer, visitors };
 }
