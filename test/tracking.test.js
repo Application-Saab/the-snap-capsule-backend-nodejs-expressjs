@@ -118,7 +118,7 @@ describe("GET /api/admin/users", () => {
 
   test("returns visitorId, email (null if not logged in) and capsules", async () => {
     const { app } = withAdmin();
-    await request(app).post(VISIT).set("Origin", SITE).send({ visitorId: VID });
+    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
     await request(app).post("/api/auth/google").set("Origin", SITE).send({ credential: "token-asha", visitorId: VID });
     await request(app).post(VISIT).set("Origin", SITE).send({ visitorId: "anon-visitor-0001" });
     const res = await request(app).get("/api/admin/users").set("Authorization", horaToken());
@@ -126,7 +126,13 @@ describe("GET /api/admin/users", () => {
     assert.equal(res.headers["cache-control"], "no-store");
     assert.equal(res.body.data.total, 2);
     const byId = Object.fromEntries(res.body.data.items.map((u) => [u.visitorId, u]));
-    assert.deepEqual(Object.keys(byId[VID]).sort(), ["capsules", "email", "visitorId"]);
+    assert.deepEqual(Object.keys(byId[VID]).sort(), ["capsules", "country", "email", "firstSeenAt", "lastSeenAt", "visitorId", "visits"]);
+    assert.equal(byId[VID].country, "US");
+    assert.equal(byId[VID].visits, 1);
+    assert.ok(!Number.isNaN(Date.parse(byId[VID].lastSeenAt)));
+    assert.equal(byId["anon-visitor-0001"].country, null);
+    // Most recent visitor first.
+    assert.equal(res.body.data.items[0].visitorId, "anon-visitor-0001");
     assert.equal(byId[VID].email, "asha@example.com");
     assert.equal(byId["anon-visitor-0001"].email, null);
     assert.deepEqual(byId["anon-visitor-0001"].capsules, []);
@@ -189,5 +195,26 @@ describe("config", () => {
     const base = { MONGODB_URI: "mongodb://localhost/test", GOOGLE_CLIENT_ID: "x.apps.googleusercontent.com", JWT_SECRET: "a".repeat(40) };
     const env = loadEnv({ ...base, CORS_ORIGINS: " https://thesnapcapsule.com/ , http://localhost:3000 " });
     assert.deepEqual(env.corsOrigins, ["https://thesnapcapsule.com", "http://localhost:3000"]);
+  });
+});
+
+describe("visitor country and visit dates", () => {
+  test("saves the country from X-Forwarded-For and counts visits", async () => {
+    const { app, visitors } = buildTestApp();
+    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8, 10.0.0.1").send({ visitorId: VID });
+    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
+    const row = visitors.rows.get(VID);
+    assert.equal(row.country, "US");
+    assert.equal(row.visits, 2);
+    assert.ok(row.firstSeenAt <= row.lastSeenAt);
+  });
+
+  test("an unknown or local address keeps the last known country", async () => {
+    const { app, visitors } = buildTestApp();
+    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "49.36.128.1").send({ visitorId: VID });
+    assert.equal(visitors.rows.get(VID).country, "IN");
+    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "127.0.0.1").send({ visitorId: VID });
+    assert.equal(visitors.rows.get(VID).country, "IN");
+    assert.equal(visitors.rows.get(VID).visits, 2);
   });
 });

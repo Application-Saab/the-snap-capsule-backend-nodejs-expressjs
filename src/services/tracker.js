@@ -1,4 +1,5 @@
 const { visitorIdFrom, newVisitorId, setVisitorCookie } = require("../utils/visitor");
+const { countryFromRequest } = require("../utils/country");
 
 // Visitor tracking: every browser gets a visitorId; at login it's linked to
 // the account's email. Tracking must never break login, so login() logs
@@ -21,7 +22,7 @@ function createTracker({ config, visitors, now = () => new Date() }) {
       const visitorId = ensureVisitorId(req, res);
       // Refresh the cookie so it lasts as long as the visitor keeps coming back.
       setVisitorCookie(res, config, visitorId);
-      await visitors.saveVisitor({ visitorId, user: userOf(user), now: now() });
+      await visitors.saveVisitor({ visitorId, user: userOf(user), now: now(), country: countryFromRequest(req), visit: true });
       return visitorId;
     },
 
@@ -29,7 +30,7 @@ function createTracker({ config, visitors, now = () => new Date() }) {
     async login(req, res, user) {
       try {
         const visitorId = ensureVisitorId(req, res);
-        await visitors.saveVisitor({ visitorId, user: userOf(user), now: now() });
+        await visitors.saveVisitor({ visitorId, user: userOf(user), now: now(), country: countryFromRequest(req) });
       } catch (error) {
         console.error("Visitor tracking (login) failed:", error && error.message);
       }

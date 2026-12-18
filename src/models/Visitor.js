@@ -12,6 +12,11 @@ const visitorSchema = new mongoose.Schema(
     email: { type: String, lowercase: true, trim: true },
     firstSeenAt: { type: Date, default: Date.now },
     lastSeenAt: { type: Date, default: Date.now, index: true },
+    // Country of the latest visit ("IN", "US"…), from the IP address
+    // (src/utils/country.js). The IP itself is not stored.
+    country: { type: String, uppercase: true, trim: true, maxlength: 2 },
+    // Times the website was opened in this browser (one per page load).
+    visits: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
