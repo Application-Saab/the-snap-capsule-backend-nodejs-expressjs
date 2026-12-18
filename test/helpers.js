@@ -105,13 +105,15 @@ function createMemoryVisitorRepository() {
   return {
     rows,
     failNext: false,
-    async saveVisitor({ visitorId, user, now }) {
+    async saveVisitor({ visitorId, user, now, country = null, visit = false }) {
       if (this.failNext) {
         this.failNext = false;
         throw new Error("database down");
       }
-      const row = rows.get(visitorId) || { visitorId, firstSeenAt: now };
+      const row = rows.get(visitorId) || { visitorId, firstSeenAt: now, visits: 0 };
       row.lastSeenAt = now;
+      if (country) row.country = country;
+      if (visit) row.visits += 1;
       if (user) {
         row.userId = user.id;
         if (user.email) row.email = user.email;
@@ -119,11 +121,19 @@ function createMemoryVisitorRepository() {
       rows.set(visitorId, row);
     },
     async listUsers({ page, limit, search }) {
-      let all = [...rows.values()];
+      let all = [...rows.values()].sort((a, b) => b.lastSeenAt - a.lastSeenAt);
       if (search) all = all.filter((v) => v.visitorId === search || (v.email || "").includes(search.toLowerCase()));
       const items = all
         .slice((page - 1) * limit, page * limit)
-        .map((v) => ({ visitorId: v.visitorId, email: v.email || null, capsules: [] }));
+        .map((v) => ({
+          visitorId: v.visitorId,
+          email: v.email || null,
+          country: v.country || null,
+          visits: v.visits || 0,
+          firstSeenAt: v.firstSeenAt,
+          lastSeenAt: v.lastSeenAt,
+          capsules: [],
+        }));
       return { items, total: all.length, page, limit };
     },
     async summary() {

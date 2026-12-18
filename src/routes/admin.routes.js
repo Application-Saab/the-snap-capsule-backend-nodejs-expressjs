@@ -19,6 +19,8 @@ function createAdminRouter({ visitors, now = () => new Date() }) {
   // GET /api/admin/users?page=1&limit=20&search=&from=&to=
   // Each website visitor, most recently active first:
   //   { visitorId, email (null if never logged in),
+  //     country ("IN", "US"… or null), visits (page loads),
+  //     firstSeenAt, lastSeenAt (first and latest visit, ISO date-times),
   //     capsules: [{ folderId, folderName, eventName, eventDate, shortCode, status, webLink, createdAt }] }
   // search: email, visitor ID, event name or short code.
   // from / to: when the visitor was last on the website.

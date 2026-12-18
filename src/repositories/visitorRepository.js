@@ -44,11 +44,20 @@ async function visitorFilter({ search, from, to }) {
 
 function createMongoVisitorRepository({ config }) {
   return {
-    /** Creates or updates a visitor; links the user when there is one. */
-    async saveVisitor({ visitorId, user, now }) {
+    /**
+     * Creates or updates a visitor; links the user when there is one.
+     * country: from the request's IP (kept from the last visit if unknown).
+     * visit: true for a website visit (counted), false for a login.
+     */
+    async saveVisitor({ visitorId, user, now, country = null, visit = false }) {
       const update = {
         $setOnInsert: { visitorId, firstSeenAt: now },
-        $set: { lastSeenAt: now, ...(user ? { userId: user.id, ...(user.email ? { email: user.email } : {}) } : {}) },
+        $set: {
+          lastSeenAt: now,
+          ...(country ? { country } : {}),
+          ...(user ? { userId: user.id, ...(user.email ? { email: user.email } : {}) } : {}),
+        },
+        ...(visit ? { $inc: { visits: 1 } } : {}),
       };
       try {
         await Visitor.updateOne({ visitorId }, update, { upsert: true });
@@ -83,6 +92,10 @@ function createMongoVisitorRepository({ config }) {
       const items = rows.map((visitor) => ({
         visitorId: visitor.visitorId,
         email: visitor.email || null,
+        country: visitor.country || null,
+        visits: visitor.visits || 0,
+        firstSeenAt: visitor.firstSeenAt || null,
+        lastSeenAt: visitor.lastSeenAt || null,
         capsules: folders
           .filter((f) => f.visitorId === visitor.visitorId || (visitor.userId && f.customerId === visitor.userId))
           .map((f) => ({ ...toCapsule(config, f), createdAt: f.createdAt })),
