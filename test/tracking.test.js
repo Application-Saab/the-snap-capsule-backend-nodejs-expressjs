@@ -8,6 +8,8 @@ const { loadEnv } = require("../src/config/env");
 
 const SITE = TEST_CONFIG.corsOrigins[0];
 const VISIT = "/api/track/visit";
+// A real browser (requests with no or a crawler User-Agent are not saved).
+const BROWSER = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 const VID = "3f1c2b9e-8d4a-4c3b-9a1e-5b6c7d8e9f00";
 
 const visitorCookie = (res) => (res.headers["set-cookie"] || []).find((c) => c.startsWith("sc_vid="));
@@ -15,7 +17,7 @@ const visitorCookie = (res) => (res.headers["set-cookie"] || []).find((c) => c.s
 describe("POST /api/track/visit", () => {
   test("a visitor without an ID gets a new one in the sc_vid cookie", async () => {
     const { app, visitors } = buildTestApp();
-    const res = await request(app).post(VISIT).set("Origin", SITE).send({});
+    const res = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).send({});
     assert.equal(res.status, 200);
     const { visitorId, signedIn } = res.body.data;
     assert.match(visitorId, /^[0-9a-f-]{36}$/);
@@ -29,11 +31,11 @@ describe("POST /api/track/visit", () => {
 
   test("keeps the visitorId sent in the body, header or cookie", async () => {
     const { app, visitors } = buildTestApp();
-    const body = await request(app).post(VISIT).set("Origin", SITE).send({ visitorId: VID });
+    const body = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).send({ visitorId: VID });
     assert.equal(body.body.data.visitorId, VID);
-    const header = await request(app).post(VISIT).set("Origin", SITE).set("X-Visitor-Id", VID).send({});
+    const header = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Visitor-Id", VID).send({});
     assert.equal(header.body.data.visitorId, VID);
-    const cookie = await request(app).post(VISIT).set("Origin", SITE).set("Cookie", `sc_vid=${VID}`).send({});
+    const cookie = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("Cookie", `sc_vid=${VID}`).send({});
     assert.equal(cookie.body.data.visitorId, VID);
     assert.equal(visitors.rows.size, 1);
   });
@@ -41,7 +43,7 @@ describe("POST /api/track/visit", () => {
   test("an invalid visitorId is replaced with a new one", async () => {
     const { app } = buildTestApp();
     for (const visitorId of ["short", "<script>", "x".repeat(65), 12345]) {
-      const res = await request(app).post(VISIT).set("Origin", SITE).send({ visitorId });
+      const res = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).send({ visitorId });
       assert.notEqual(res.body.data.visitorId, visitorId);
       assert.match(res.body.data.visitorId, /^[0-9a-f-]{36}$/);
     }
@@ -51,7 +53,7 @@ describe("POST /api/track/visit", () => {
     const { app, users, visitors } = buildTestApp();
     const user = await users.create({ email: "asha@example.com", emailVerified: true });
     const token = signSessionToken(user.id, { secret: TEST_CONFIG.JWT_SECRET, expiresIn: "1h" });
-    const res = await request(app).post(VISIT).set("Origin", SITE).set("Cookie", `sc_session=${token}`).send({ visitorId: VID });
+    const res = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("Cookie", `sc_session=${token}`).send({ visitorId: VID });
     assert.equal(res.body.data.signedIn, true);
     assert.equal(visitors.rows.get(VID).email, "asha@example.com");
     assert.equal(visitors.rows.get(VID).userId, user.id);
@@ -59,14 +61,14 @@ describe("POST /api/track/visit", () => {
 
   test("an invalid session still saves the visitor, without email", async () => {
     const { app, visitors } = buildTestApp();
-    const res = await request(app).post(VISIT).set("Origin", SITE).set("Cookie", "sc_session=nope").send({ visitorId: VID });
+    const res = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("Cookie", "sc_session=nope").send({ visitorId: VID });
     assert.equal(res.status, 200);
     assert.equal(visitors.rows.get(VID).email, undefined);
   });
 
   test("browser requests from other websites are refused", async () => {
     const { app, visitors } = buildTestApp();
-    const res = await request(app).post(VISIT).set("Origin", "https://evil.example").send({ visitorId: VID });
+    const res = await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", "https://evil.example").send({ visitorId: VID });
     assert.equal(res.status, 403);
     assert.equal(visitors.rows.size, 0);
   });
@@ -75,7 +77,7 @@ describe("POST /api/track/visit", () => {
 describe("login links the visitor to the email", () => {
   test("email login with visitorId in the body", async () => {
     const { app, mailer, visitors } = buildTestApp();
-    await request(app).post(VISIT).set("Origin", SITE).send({ visitorId: VID });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).send({ visitorId: VID });
     await request(app).post("/api/auth/email/request-otp").set("Origin", SITE).send({ email: "asha@example.com" }).expect(200);
     const res = await request(app)
       .post("/api/auth/email/verify-otp")
@@ -118,9 +120,9 @@ describe("GET /api/admin/users", () => {
 
   test("returns visitorId, email (null if not logged in) and capsules", async () => {
     const { app } = withAdmin();
-    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
     await request(app).post("/api/auth/google").set("Origin", SITE).send({ credential: "token-asha", visitorId: VID });
-    await request(app).post(VISIT).set("Origin", SITE).send({ visitorId: "anon-visitor-0001" });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).send({ visitorId: "anon-visitor-0001" });
     const res = await request(app).get("/api/admin/users").set("Authorization", horaToken());
     assert.equal(res.status, 200);
     assert.equal(res.headers["cache-control"], "no-store");
@@ -141,7 +143,7 @@ describe("GET /api/admin/users", () => {
   test("search, date check and summary", async () => {
     const { app } = withAdmin();
     await request(app).post("/api/auth/google").set("Origin", SITE).send({ credential: "token-asha", visitorId: VID });
-    await request(app).post(VISIT).set("Origin", SITE).send({ visitorId: "anon-visitor-0001" });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).send({ visitorId: "anon-visitor-0001" });
     const res = await request(app).get("/api/admin/users?search=asha@").set("Authorization", horaToken());
     assert.equal(res.body.data.total, 1);
     assert.equal(res.body.data.items[0].visitorId, VID);
@@ -201,8 +203,8 @@ describe("config", () => {
 describe("visitor country and visit dates", () => {
   test("saves the country from X-Forwarded-For and counts visits", async () => {
     const { app, visitors } = buildTestApp();
-    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8, 10.0.0.1").send({ visitorId: VID });
-    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8, 10.0.0.1").send({ visitorId: VID });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
     const row = visitors.rows.get(VID);
     assert.equal(row.country, "US");
     assert.equal(row.visits, 2);
@@ -211,10 +213,39 @@ describe("visitor country and visit dates", () => {
 
   test("an unknown or local address keeps the last known country", async () => {
     const { app, visitors } = buildTestApp();
-    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "49.36.128.1").send({ visitorId: VID });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Forwarded-For", "49.36.128.1").send({ visitorId: VID });
     assert.equal(visitors.rows.get(VID).country, "IN");
-    await request(app).post(VISIT).set("Origin", SITE).set("X-Forwarded-For", "127.0.0.1").send({ visitorId: VID });
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Forwarded-For", "127.0.0.1").send({ visitorId: VID });
     assert.equal(visitors.rows.get(VID).country, "IN");
     assert.equal(visitors.rows.get(VID).visits, 2);
+  });
+});
+
+describe("crawlers are not saved as visitors", () => {
+  const CRAWLERS = [
+    "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+    "curl/8.5.0",
+    "",
+  ];
+  for (const ua of CRAWLERS) {
+    test(`skips ${ua.slice(0, 40) || "(no user agent)"}`, async () => {
+      const { app, visitors } = buildTestApp();
+      const res = await request(app).post(VISIT).set("User-Agent", ua).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.skipped, true);
+      assert.equal(res.body.data.visitorId, null);
+      assert.equal(visitors.rows.size, 0);
+      assert.equal(res.headers["set-cookie"], undefined);
+    });
+  }
+
+  test("a normal browser is still saved", async () => {
+    const { app, visitors } = buildTestApp();
+    await request(app).post(VISIT).set("User-Agent", BROWSER).set("Origin", SITE).set("X-Forwarded-For", "8.8.8.8").send({ visitorId: VID });
+    assert.equal(visitors.rows.size, 1);
   });
 });
