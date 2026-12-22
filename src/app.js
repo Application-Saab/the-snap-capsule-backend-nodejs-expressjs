@@ -24,10 +24,11 @@ const { notFound, errorHandler } = require("./middleware/errorHandler");
  * @param {object} deps.mailer            { sendOtp(email, code, ttlMinutes) }
  * @param {Function} deps.verifyGoogleToken (idToken) => Promise<profile>
  * @param {object} deps.visitors          visitor tracking repository
+ * @param {Function} [deps.now]           clock (tests set the time)
  */
-function createApp({ config, users, otps, mailer, verifyGoogleToken, visitors }) {
+function createApp({ config, users, otps, mailer, verifyGoogleToken, visitors, now }) {
   const app = express();
-  const tracker = createTracker({ config, visitors });
+  const tracker = createTracker({ config, visitors, ...(now ? { now } : {}) });
 
   if (config.TRUST_PROXY) app.set("trust proxy", config.TRUST_PROXY);
 
