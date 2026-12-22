@@ -1,3 +1,4 @@
+const { istDay, isNewVisit } = require("../src/utils/visitDay");
 const { createApp } = require("../src/app");
 
 const TEST_CONFIG = {
@@ -100,10 +101,14 @@ function createMemoryUserRepository() {
 
 // In-memory stand-in for the MongoDB visitor repository. Capsules (folders)
 // need a real database, so users here have none.
+// Same rules as the Mongo version (src/repositories/visitorRepository.js):
+// visitors, plus the visit log with one row per visitor per IST day.
 function createMemoryVisitorRepository() {
-  const rows = new Map();
+  const rows = new Map(); // visitorId → visitor
+  const days = new Map(); // `${visitorId}|${day}` → day row
   return {
     rows,
+    days,
     failNext: false,
     async saveVisitor({ visitorId, user, now, country = null, visit = false }) {
       if (this.failNext) {
@@ -111,29 +116,50 @@ function createMemoryVisitorRepository() {
         throw new Error("database down");
       }
       const row = rows.get(visitorId) || { visitorId, firstSeenAt: now, visits: 0 };
+      const previousAt = row.lastSeenAt;
       row.lastSeenAt = now;
       if (country) row.country = country;
-      if (visit) row.visits += 1;
       if (user) {
         row.userId = user.id;
         if (user.email) row.email = user.email;
       }
       rows.set(visitorId, row);
+      if (!visit) return;
+      const newVisit = isNewVisit(previousAt, now);
+      if (newVisit) row.visits += 1;
+      const day = istDay(now);
+      const key = `${visitorId}|${day}`;
+      const dayRow = days.get(key) || { visitorId, day, firstVisitAt: now, visits: 0 };
+      dayRow.lastVisitAt = now;
+      if (country) dayRow.country = country;
+      dayRow.visits = Math.max(1, dayRow.visits + (newVisit ? 1 : 0));
+      days.set(key, dayRow);
     },
-    async listUsers({ page, limit, search }) {
-      let all = [...rows.values()].sort((a, b) => b.lastSeenAt - a.lastSeenAt);
-      if (search) all = all.filter((v) => v.visitorId === search || (v.email || "").includes(search.toLowerCase()));
-      const items = all
-        .slice((page - 1) * limit, page * limit)
-        .map((v) => ({
-          visitorId: v.visitorId,
+    async listUsers({ page, limit, search, fromDay, toDay }) {
+      let all = [...days.values()].sort((a, b) => b.lastVisitAt - a.lastVisitAt);
+      if (fromDay) all = all.filter((d) => d.day >= fromDay);
+      if (toDay) all = all.filter((d) => d.day <= toDay);
+      if (search) {
+        all = all.filter((d) => {
+          const v = rows.get(d.visitorId) || {};
+          return d.visitorId === search || (v.email || "").includes(search.toLowerCase());
+        });
+      }
+      const items = all.slice((page - 1) * limit, page * limit).map((d) => {
+        const v = rows.get(d.visitorId) || {};
+        return {
+          visitorId: d.visitorId,
           email: v.email || null,
-          country: v.country || null,
-          visits: v.visits || 0,
-          firstSeenAt: v.firstSeenAt,
-          lastSeenAt: v.lastSeenAt,
+          day: d.day,
+          country: d.country || v.country || null,
+          visits: d.visits,
+          firstSeenAt: d.firstVisitAt,
+          lastSeenAt: d.lastVisitAt,
+          visitorFirstSeenAt: v.firstSeenAt || null,
+          totalVisits: v.visits || 0,
           capsules: [],
-        }));
+        };
+      });
       return { items, total: all.length, page, limit };
     },
     async summary() {
@@ -170,6 +196,7 @@ function buildTestApp(overrides = {}) {
     otps,
     mailer,
     verifyGoogleToken: overrides.verifyGoogleToken || fakeVerifyGoogleToken,
+    ...(overrides.now ? { now: overrides.now } : {}),
   });
   return { app, users, otps, mailer, visitors };
 }

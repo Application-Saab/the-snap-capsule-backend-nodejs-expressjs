@@ -4,7 +4,7 @@ const { loadEnv } = require("./src/config/env");
 const { createApp } = require("./src/app");
 const { createMongoUserRepository } = require("./src/repositories/userRepository");
 const { createMongoOtpRepository } = require("./src/repositories/otpRepository");
-const { createMongoVisitorRepository } = require("./src/repositories/visitorRepository");
+const { createMongoVisitorRepository, backfillVisitorDays } = require("./src/repositories/visitorRepository");
 const { createGoogleVerifier } = require("./src/services/googleVerifier");
 const { createMailer } = require("./src/services/mailer");
 
@@ -19,6 +19,11 @@ async function startServer() {
       // public one lets anyone make an admin token and read the dashboard data.
       console.warn("WARNING: HORA_JWT_SECRET is weak (under 32 characters). Anyone who knows it can read Snap Capsule dashboard data. Use a long random secret in Hora and here.");
     }
+
+    // Visit log: give visitors from before it existed one row (once).
+    backfillVisitorDays()
+      .then((count) => count && console.log(`Visit log: added ${count} existing visitors`))
+      .catch((error) => console.error("Visit log backfill failed:", error.message));
 
     const mailer = createMailer(config);
     if (mailer.transport === "console") {
