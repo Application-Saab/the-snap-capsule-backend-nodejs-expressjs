@@ -10,7 +10,8 @@ const { createTrackRouter } = require("./routes/track.routes");
 const { createAdminRouter } = require("./routes/admin.routes");
 const { createRequireAdmin } = require("./middleware/requireAdmin");
 const { createTracker } = require("./services/tracker");
-const { createRequireAuth } = require("./middleware/requireAuth");
+const { createRequireAuth, createOptionalAuth } = require("./middleware/requireAuth");
+const { createOriginCheck } = require("./middleware/originCheck");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 /**
@@ -73,9 +74,27 @@ function createApp({ config, users, otps, mailer, verifyGoogleToken, visitors, n
   // Authorization header, checked with HORA_JWT_SECRET.
   app.use("/api/admin", createRequireAdmin({ config }), createAdminRouter({ visitors }));
 
-  // Event Capsules (same folders collection as Hora). Requires a signed-in
-  // user: Authorization: Bearer <session token>.
-  app.use("/api/internal", createRequireAuth({ config, users }), createWeblinkRouter({ config }));
+  // Event Capsules (same folders collection as Hora). Signing in is optional:
+  // a signed-in user owns their capsules, anyone else owns them by the
+  // browser's visitor ID (see routes/weblink.js). Creating a capsule is
+  // limited per IP address, and a browser request from another website is
+  // refused.
+  const capsuleLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: true, status: 429, message: "Too many capsules created. Please try again later.", data: null },
+  });
+  app.use("/api/internal/create-event-capsule", capsuleLimiter);
+  const originCheck = createOriginCheck({ config });
+  app.use(
+    "/api/internal",
+    // Requests signed in with a Bearer token (apps, servers) don't ride on a cookie.
+    (req, res, next) => (req.get("authorization") ? next() : originCheck(req, res, next)),
+    createOptionalAuth({ config, users }),
+    createWeblinkRouter({ config })
+  );
 
   app.use(notFound);
   app.use(errorHandler);
